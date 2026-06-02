@@ -1,0 +1,81 @@
+# =============================================================================
+#  OPTIONAL UPGRADE PATH — Nextcloud (Google-Drive-style web UI) + Jellyfin
+# =============================================================================
+#  Use this ONLY if the Acer is reasonably capable (≈8 GB+ RAM, free disk) and
+#  you want a polished web interface, built-in photo timeline, and share links.
+#  For an old/modest laptop, stick with the lightweight stack in SETUP.md
+#  (Windows SMB share + native Jellyfin) — it's lighter and more reliable.
+#
+#  PREREQUISITES (on the Acer):
+#    1. Install Docker Desktop for Windows  (winget install Docker.DockerDesktop)
+#       — needs WSL2 / virtualization enabled in BIOS.
+#    2. Copy .env.example to .env and fill in passwords.
+#    3. In this folder run:   docker compose up -d
+#
+#  ACCESS (over Tailscale, same as the rest of the setup):
+#    Nextcloud :  http://<acer-tailscale-name>:8080
+#    Jellyfin  :  http://<acer-tailscale-name>:8096
+#
+#  Nextcloud replaces the SMB share as your central drive: desktop/mobile apps
+#  with "virtual files" (download-on-demand, no local copies) and automatic
+#  phone photo upload built in — so you no longer need PhotoSync.
+# =============================================================================
+
+services:
+  nextcloud-db:
+    image: mariadb:11
+    container_name: nextcloud-db
+    restart: unless-stopped
+    command: --transaction-isolation=READ-COMMITTED --log-bin=binlog --binlog-format=ROW
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MYSQL_DATABASE: nextcloud
+      MYSQL_USER: nextcloud
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - nextcloud-db:/var/lib/mysql
+
+  nextcloud-redis:
+    image: redis:7-alpine
+    container_name: nextcloud-redis
+    restart: unless-stopped
+
+  nextcloud:
+    image: nextcloud:30-apache
+    container_name: nextcloud
+    restart: unless-stopped
+    depends_on:
+      - nextcloud-db
+      - nextcloud-redis
+    ports:
+      - "8080:80"
+    environment:
+      MYSQL_HOST: nextcloud-db
+      MYSQL_DATABASE: nextcloud
+      MYSQL_USER: nextcloud
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      REDIS_HOST: nextcloud-redis
+      NEXTCLOUD_ADMIN_USER: ${NEXTCLOUD_ADMIN_USER}
+      NEXTCLOUD_ADMIN_PASSWORD: ${NEXTCLOUD_ADMIN_PASSWORD}
+      # Allow access via the Tailscale name/IP. Add yours here (space-separated).
+      NEXTCLOUD_TRUSTED_DOMAINS: ${TRUSTED_DOMAINS}
+    volumes:
+      - nextcloud-app:/var/www/html          # Nextcloud app + config
+      - ${DATA_PATH}:/var/www/html/data       # your actual files (point at C:\Data)
+
+  jellyfin:
+    image: jellyfin/jellyfin:latest
+    container_name: jellyfin
+    restart: unless-stopped
+    ports:
+      - "8096:8096"
+    volumes:
+      - jellyfin-config:/config
+      - jellyfin-cache:/cache
+      - ${MEDIA_PATH}:/media:ro               # point at C:\Data\Media (read-only)
+
+volumes:
+  nextcloud-db:
+  nextcloud-app:
+  jellyfin-config:
+  jellyfin-cache:
